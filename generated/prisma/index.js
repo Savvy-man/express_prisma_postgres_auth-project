@@ -39,12 +39,12 @@ exports.Prisma = Prisma
 exports.$Enums = {}
 
 /**
- * Prisma Client JS version: 7.10.0
- * Query Engine version: 0edf323efd1d98336f3f0a68684b56f689b900d3
+ * Prisma Client JS version: 7.10.1
+ * Query Engine version: d1b3f377ca835d73fd50954a5e22128b9ebdd6b8
  */
 Prisma.prismaVersion = {
-  client: "7.10.0",
-  engine: "0edf323efd1d98336f3f0a68684b56f689b900d3"
+  client: "7.10.1",
+  engine: "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8"
 }
 
 Prisma.PrismaClientKnownRequestError = PrismaClientKnownRequestError;
@@ -220,8 +220,8 @@ exports.Prisma.ModelName = {
  */
 const config = {
   "previewFeatures": [],
-  "clientVersion": "7.10.0",
-  "engineVersion": "0edf323efd1d98336f3f0a68684b56f689b900d3",
+  "clientVersion": "7.10.1",
+  "engineVersion": "d1b3f377ca835d73fd50954a5e22128b9ebdd6b8",
   "activeProvider": "postgresql",
   "inlineSchema": "generator client {\n  provider = \"prisma-client-js\"\n  output   = \"../../generated/prisma\"\n}\n\ndatasource db {\n  provider = \"postgresql\"\n}\n\nenum Role {\n  ADMIN\n  MANAGER\n  STAFF\n}\n\nmodel User {\n  id           String             @id @default(uuid())\n  email        String             @unique\n  password     String\n  name         String\n  role         Role               @default(STAFF)\n  createdAt    DateTime           @default(now())\n  updatedAt    DateTime           @updatedAt\n  profile      Profile?\n  movementLogs StockMovementLog[] // Tracks what stock this user moved\n}\n\nmodel Profile {\n  id           String @id @default(uuid())\n  phone_number String\n  country      String\n  state        String\n  userId       String @unique\n  user         User   @relation(fields: [userId], references: [id])\n}\n\nmodel Category {\n  id          String    @id @default(uuid())\n  name        String    @unique\n  description String?\n  products    Product[]\n  createdAt   DateTime  @default(now())\n}\n\nmodel Product {\n  id              String              @id @default(uuid())\n  sku             String              @unique\n  name            String\n  description     String?\n  categoryId      String?\n  category        Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)\n  price           Float               @default(0.00)\n  costPrice       Float               @default(0.00)\n  quantityInStock Int                 @default(0)\n  reorderLevel    Int                 @default(10)\n  purchaseItems   PurchaseOrderItem[]\n  salesItems      SalesOrderItem[]\n  movementLogs    StockMovementLog[]\n  createdAt       DateTime            @default(now())\n  updatedAt       DateTime            @updatedAt\n}\n\nmodel Supplier {\n  id             String          @id @default(uuid())\n  companyName    String          @unique\n  contactName    String?\n  email          String?\n  phone          String?\n  address        String?\n  purchaseOrders PurchaseOrder[]\n  createdAt      DateTime        @default(now())\n}\n\nmodel PurchaseOrder {\n  id          String              @id @default(uuid())\n  supplierId  String\n  supplier    Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)\n  orderDate   DateTime            @default(now())\n  status      String              @default(\"Pending\") // Pending, Ordered, Received, Cancelled\n  totalAmount Float               @default(0.00)\n  items       PurchaseOrderItem[]\n}\n\nmodel PurchaseOrderItem {\n  id              String        @id @default(uuid())\n  purchaseOrderId String\n  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)\n  productId       String\n  product         Product       @relation(fields: [productId], references: [id], onDelete: Restrict)\n  quantityOrdered Int\n  unitCost        Float\n}\n\nmodel SalesOrder {\n  id           String           @id @default(uuid())\n  customerName String?\n  orderDate    DateTime         @default(now())\n  status       String           @default(\"Processing\") // Processing, Shipped, Delivered, Cancelled\n  totalAmount  Float            @default(0.00)\n  items        SalesOrderItem[]\n}\n\nmodel SalesOrderItem {\n  id           String     @id @default(uuid())\n  salesOrderId String\n  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)\n  productId    String\n  product      Product    @relation(fields: [productId], references: [id], onDelete: Restrict)\n  quantitySold Int\n  unitPrice    Float\n}\n\nmodel StockMovementLog {\n  id              String   @id @default(uuid())\n  productId       String\n  product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)\n  userId          String?\n  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull) // Connects inventory to your existing User\n  quantityChanged Int // Positive for restocks, negative for sales\n  reason          String // Sale, Restock, Damaged, Return, Adjustment\n  loggedAt        DateTime @default(now())\n}\n"
 }

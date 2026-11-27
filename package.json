@@ -9,7 +9,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon src/server.js",
-    "build": "npx prisma generate && npx prisma db push"
+    "build": "npx prisma generate && npx prisma db push",
+    "start": "node src/server.js"
     
   },
   "dependencies": {

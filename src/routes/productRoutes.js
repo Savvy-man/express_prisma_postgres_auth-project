@@ -13,18 +13,18 @@ import {
 
 export const productRoutes = Router();
 
-// Low-stock lookup needs to sit *above* /:id route parameters to avoid resolution conflicts
+// 1. Static & Category subroutes MUST sit above /:id to prevent parameter conflicts
 productRoutes.get("/low-stock", auth_middleware, getLowStockProducts);
+productRoutes.get("/categories/all", auth_middleware, getCategories);
+productRoutes.post("/categories/create", auth_middleware, createCategory);
 
+// 2. Collection routes
 productRoutes.route("/")
   .get(auth_middleware, getAllProducts)
-  .post( createProduct);
+  .post(auth_middleware, createProduct); // Added auth_middleware so StockMovementLog records req.user.id
 
+// 3. Dynamic ID routes at the bottom
 productRoutes.route("/:id")
   .get(auth_middleware, getProductById)
   .put(auth_middleware, updateProduct)
   .delete(auth_middleware, deleteProduct);
-
-// Category grouping subroutes
-productRoutes.get("/categories/all", auth_middleware, getCategories);
-productRoutes.post("/categories/create", auth_middleware, createCategory);

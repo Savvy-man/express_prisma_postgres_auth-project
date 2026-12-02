@@ -2,9 +2,23 @@ import { prisma } from "../config/db.js";
 
 // Process a new custom outbound Sales Order (Decrements Stock & Logs Actions)
 export const createSalesOrder = async (req, res) => {
-  const { customerName, items } = req.body; // items: [{ productId, quantitySold, unitPrice }]
-  
+  const {
+    customerName, // Backward compatibility if frontend still sends customerName
+    customerNameLabel,
+    customerPhoneLabel,
+    customerEmailLabel,
+    customerAddressLabel,
+    status,
+    items, // items: [{ productId, quantitySold, unitPrice }]
+  } = req.body;
+
+  const resolvedCustomerName = customerNameLabel || customerName;
+
   try {
+    if (!resolvedCustomerName) {
+      return res.status(400).json({ message: "Customer Name label is required" });
+    }
+
     if (!items || items.length === 0) {
       return res.status(400).json({ message: "Sales order must contain at least one item" });
     }
@@ -16,7 +30,7 @@ export const createSalesOrder = async (req, res) => {
       // 1. Verify availability for all line items first
       for (const item of items) {
         const targetProduct = await tx.product.findUnique({
-          where: { id: item.productId }
+          where: { id: item.productId },
         });
 
         if (!targetProduct) {
@@ -24,27 +38,32 @@ export const createSalesOrder = async (req, res) => {
         }
 
         if (targetProduct.quantityInStock < item.quantitySold) {
-          throw new Error(`Insufficient stock for product "${targetProduct.name}". Available: ${targetProduct.quantityInStock}, Requested: ${item.quantitySold}`);
+          throw new Error(
+            `Insufficient stock for product "${targetProduct.name}". Available: ${targetProduct.quantityInStock}, Requested: ${item.quantitySold}`
+          );
         }
 
         cumulativeTotal += parseInt(item.quantitySold) * parseFloat(item.unitPrice);
       }
 
-      // 2. Create the Sales Order structure
+      // 2. Create the Sales Order with Labeled Customer Details
       const salesOrder = await tx.salesOrder.create({
         data: {
-          customerName,
-          status: "Processing",
+          customerNameLabel: resolvedCustomerName,
+          customerPhoneLabel: customerPhoneLabel || null,
+          customerEmailLabel: customerEmailLabel || null,
+          customerAddressLabel: customerAddressLabel || null,
+            status: status || "Processing",
           totalAmount: cumulativeTotal,
           items: {
-            create: items.map(item => ({
+            create: items.map((item) => ({
               productId: item.productId,
               quantitySold: parseInt(item.quantitySold),
-              unitPrice: parseFloat(item.unitPrice)
-            }))
-          }
+              unitPrice: parseFloat(item.unitPrice),
+            })),
+          },
         },
-        include: { items: true }
+        include: { items: true },
       });
 
       // 3. Deduct stock numbers and append logs to the historical log tracker
@@ -52,24 +71,30 @@ export const createSalesOrder = async (req, res) => {
         await tx.product.update({
           where: { id: item.productId },
           data: {
-            quantityInStock: { decrement: parseInt(item.quantitySold) }
-          }
+            quantityInStock: { decrement: parseInt(item.quantitySold) },
+          },
         });
 
         await tx.stockMovementLog.create({
           data: {
             productId: item.productId,
-            userId: req.user?.id || null, // Linked to active authenticated user session
-            quantityChanged: -parseInt(item.quantitySold), // Negative signifies depletion
-            reason: "Sale"
-          }
+            userId: req.user?.id || null,
+            quantityChanged: -parseInt(item.quantitySold),
+            reason: "Sale",
+          },
         });
       }
 
       return salesOrder;
+    } , {
+      maxWait: 10000, // Wait up to 10s for Neon pooler to wake up
+      timeout: 15000, // Allow up to 15s for the transaction to finish
     });
 
-    res.status(201).json({ message: "Sales order logged successfully. Stock decremented.", order });
+    res.status(201).json({
+      message: "Sales order logged successfully. Stock decremented.",
+      order,
+    });
   } catch (error) {
     res.status(400).json({ message: "Transaction aborted", error: error.message });
   }
@@ -80,11 +105,24 @@ export const getAllSalesOrders = async (req, res) => {
   try {
     const history = await prisma.salesOrder.findMany({
       include: {
-        items: { include: { product: { select: { name: true, sku: true } } } }
+        items: {
+          include: {
+            product: {
+              select: { name: true, sku: true, color: true, description: true },
+            },
+          },
+        },
       },
-      orderBy: { orderDate: "desc" }
+      orderBy: { orderDate: "desc" },
     });
-    res.status(200).json(history);
+
+    // Include customerName alias so any existing frontend table continues working smoothly
+    const formattedHistory = history.map((order) => ({
+      ...order,
+      customerName: order.customerNameLabel,
+    }));
+
+    res.status(200).json(formattedHistory);
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch sales history", error: error.message });
   }
@@ -97,10 +135,110 @@ export const updateSalesOrderStatus = async (req, res) => {
   try {
     const updated = await prisma.salesOrder.update({
       where: { id },
-      data: { status }
+      data: { status },
     });
     res.status(200).json({ message: `Sales order state updated to ${status}`, updated });
   } catch (error) {
     res.status(500).json({ message: "Failed to modify order status", error: error.message });
+  }
+};
+
+// Generated Report with Customer Labels, Category Codes, Auto-IDs & Audit Trail Timestamps
+export const getSalesAuditReport = async (req, res) => {
+  try {
+    const orders = await prisma.salesOrder.findMany({
+      include: {
+        items: {
+          include: {
+            product: {
+              include: { category: true },
+            },
+          },
+        },
+      },
+      orderBy: { orderDate: "desc" },
+    });
+
+    const formatTimestamp = (dateValue) => {
+      if (!dateValue) return "N/A";
+      return new Date(dateValue).toLocaleString("en-NG", {
+        dateStyle: "medium",
+        timeStyle: "medium", // Includes hours, minutes, and seconds for audit precision
+      });
+    };
+
+    const reportGeneratedAt = formatTimestamp(new Date());
+
+    const formattedReport = orders.map((order) => ({
+      auditTrail: {
+        orderId: order.id,
+        recordedTimestamp: formatTimestamp(order.orderDate),
+        lastModifiedTimestamp: formatTimestamp(order.updatedAt),
+        rawCreatedAtISO: order.orderDate,
+        rawUpdatedAtISO: order.updatedAt,
+        reportGeneratedTimestamp: reportGeneratedAt,
+        status: order.status,
+      },
+      customerDetails: {
+        "Customer Name": order.customerNameLabel,
+        "Phone Number": order.customerPhoneLabel || "N/A",
+        "Email Address": order.customerEmailLabel || "N/A",
+        "Delivery Address": order.customerAddressLabel || "N/A",
+      },
+      items: order.items.map((item) => ({
+        generatedProductId: item.product.sku,
+        categoryCode: item.product.category?.code || "N/A",
+        categoryName: item.product.category?.name || "Uncategorized",
+        productTitle: item.product.name,
+        description: item.product.description || "",
+        color: item.product.color || "N/A",
+        quantitySold: item.quantitySold,
+        unitPrice: item.unitPrice,
+      })),
+      totalAmount: order.totalAmount,
+    }));
+
+    res.status(200).json({
+      reportGeneratedAt,
+      totalOrders: formattedReport.length,
+      report: formattedReport,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error generating audit report", error: error.message });
+  }
+};
+
+// Fetch a single sales order for the Generated Invoice / Audit Report
+export const getSalesOrderById = async (req, res) => {
+  try {
+    const order = await prisma.salesOrder.findUnique({
+      where: { id: req.params.id },
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                name: true,
+                sku: true,
+                color: true,
+                description: true,
+                category: { select: { name: true, code: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      return res.status(404).json({ message: "Sales order not found" });
+    }
+
+    res.status(200).json({
+      ...order,
+      customerName: order.customerNameLabel,
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to load invoice details", error: error.message });
   }
 };

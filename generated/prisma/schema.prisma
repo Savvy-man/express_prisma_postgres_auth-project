@@ -14,15 +14,18 @@ enum Role {
 }
 
 model User {
-  id           String             @id @default(uuid())
-  email        String             @unique
-  password     String
-  name         String
-  role         Role               @default(STAFF)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  profile      Profile?
-  movementLogs StockMovementLog[] // Tracks what stock this user moved
+  id               String             @id @default(uuid())
+  email            String             @unique
+  password         String
+  name             String
+  role             Role               @default(STAFF)
+  isVerified       Boolean            @default(false)
+  verificationCode String?
+  codeExpiresAt    DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  profile          Profile?
+  movementLogs     StockMovementLog[]
 }
 
 model Profile {
@@ -35,20 +38,24 @@ model Profile {
 }
 
 model Category {
-  id          String    @id @default(uuid())
-  name        String    @unique
-  description String?
-  products    Product[]
-  createdAt   DateTime  @default(now())
+  id              String    @id @default(uuid())
+  name            String    @unique
+  code            String?   @unique // Temporarily optional for existing 4 rows
+  description     String?
+  productSequence Int       @default(0)
+  products        Product[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt // Added @default(now())
 }
 
 model Product {
   id              String              @id @default(uuid())
-  sku             String              @unique
-  name            String
-  description     String?
-  categoryId      String?
-  category        Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  sku             String              @unique // Feature 5: Auto-generated ID (e.g., "ELEC-0001")
+  name            String // Feature 4: Detailed product title
+  description     String? // Feature 4: Detailed specs
+  color           String? // Feature 4: Color
+  categoryId      String // Feature 1: Category required first
+  category        Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   price           Float               @default(0.00)
   costPrice       Float               @default(0.00)
   quantityInStock Int                 @default(0)
@@ -69,6 +76,7 @@ model Supplier {
   address        String?
   purchaseOrders PurchaseOrder[]
   createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
 }
 
 model PurchaseOrder {
@@ -76,7 +84,8 @@ model PurchaseOrder {
   supplierId  String
   supplier    Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   orderDate   DateTime            @default(now())
-  status      String              @default("Pending") // Pending, Ordered, Received, Cancelled
+  updatedAt   DateTime            @default(now()) @updatedAt
+  status      String              @default("Pending")
   totalAmount Float               @default(0.00)
   items       PurchaseOrderItem[]
 }
@@ -92,12 +101,16 @@ model PurchaseOrderItem {
 }
 
 model SalesOrder {
-  id           String           @id @default(uuid())
-  customerName String?
-  orderDate    DateTime         @default(now())
-  status       String           @default("Processing") // Processing, Shipped, Delivered, Cancelled
-  totalAmount  Float            @default(0.00)
-  items        SalesOrderItem[]
+  id                   String           @id @default(uuid())
+  customerNameLabel    String           @default("Legacy Customer")
+  customerPhoneLabel   String?
+  customerEmailLabel   String?
+  customerAddressLabel String?
+  orderDate            DateTime         @default(now())
+  updatedAt            DateTime         @default(now()) @updatedAt
+  status               String           @default("Processing")
+  totalAmount          Float            @default(0.00)
+  items                SalesOrderItem[]
 }
 
 model SalesOrderItem {
@@ -115,8 +128,8 @@ model StockMovementLog {
   productId       String
   product         Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   userId          String?
-  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull) // Connects inventory to your existing User
-  quantityChanged Int // Positive for restocks, negative for sales
-  reason          String // Sale, Restock, Damaged, Return, Adjustment
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  quantityChanged Int
+  reason          String
   loggedAt        DateTime @default(now())
 }

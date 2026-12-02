@@ -126,6 +126,9 @@ exports.Prisma.UserScalarFieldEnum = {
   password: 'password',
   name: 'name',
   role: 'role',
+  isVerified: 'isVerified',
+  verificationCode: 'verificationCode',
+  codeExpiresAt: 'codeExpiresAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 };
@@ -141,8 +144,11 @@ exports.Prisma.ProfileScalarFieldEnum = {
 exports.Prisma.CategoryScalarFieldEnum = {
   id: 'id',
   name: 'name',
+  code: 'code',
   description: 'description',
-  createdAt: 'createdAt'
+  productSequence: 'productSequence',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
 };
 
 exports.Prisma.ProductScalarFieldEnum = {
@@ -150,6 +156,7 @@ exports.Prisma.ProductScalarFieldEnum = {
   sku: 'sku',
   name: 'name',
   description: 'description',
+  color: 'color',
   categoryId: 'categoryId',
   price: 'price',
   costPrice: 'costPrice',
@@ -166,13 +173,15 @@ exports.Prisma.SupplierScalarFieldEnum = {
   email: 'email',
   phone: 'phone',
   address: 'address',
-  createdAt: 'createdAt'
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
 };
 
 exports.Prisma.PurchaseOrderScalarFieldEnum = {
   id: 'id',
   supplierId: 'supplierId',
   orderDate: 'orderDate',
+  updatedAt: 'updatedAt',
   status: 'status',
   totalAmount: 'totalAmount'
 };
@@ -187,8 +196,12 @@ exports.Prisma.PurchaseOrderItemScalarFieldEnum = {
 
 exports.Prisma.SalesOrderScalarFieldEnum = {
   id: 'id',
-  customerName: 'customerName',
+  customerNameLabel: 'customerNameLabel',
+  customerPhoneLabel: 'customerPhoneLabel',
+  customerEmailLabel: 'customerEmailLabel',
+  customerAddressLabel: 'customerAddressLabel',
   orderDate: 'orderDate',
+  updatedAt: 'updatedAt',
   status: 'status',
   totalAmount: 'totalAmount'
 };

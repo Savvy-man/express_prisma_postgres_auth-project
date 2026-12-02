@@ -1,30 +1,72 @@
 import { prisma } from "../config/db.js";
 
-// Create a new product catalog item
+// Create a new product catalog item (Enforces Category first + Auto-generates sequential SKU)
 export const createProduct = async (req, res) => {
-  const { sku, name, description, categoryId, price, costPrice, quantityInStock, reorderLevel } = req.body;
-  try {
-    // const skuExists = await prisma.product.findUnique({ where: { sku } });
-    // if (skuExists) {
-    //   return res.status(400).json({ message: "Product SKU must be unique" });
-    // }
+  const {
+    categoryId,
+    name,
+    description,
+    color,
+    price,
+    costPrice,
+    quantityInStock,
+    reorderLevel,
+  } = req.body;
 
-    const product = await prisma.product.create({
+  if (!categoryId) {
+    return res.status(400).json({ message: "Category must be selected first." });
+  }
+
+  try {
+    // 1. Atomically increment productSequence on the Category (no $transaction wrapper needed)
+    const category = await prisma.category.update({
+      where: { id: categoryId },
+      data: { productSequence: { increment: 1 } },
+    });
+
+    const catCode =
+      category.code ||
+      category.name
+        .replace(/[^a-zA-Z]/g, "")
+        .slice(0, 4)
+        .toUpperCase()
+        .padEnd(3, "X");
+
+    // 2. Auto-generate sequential ID (e.g., PETS-0001) into `sku`
+    const paddedNumber = String(category.productSequence).padStart(4, "0");
+    const generatedSku = `${catCode}-${paddedNumber}`;
+
+    // 3. Create Product
+    const newProduct = await prisma.product.create({
       data: {
-        sku,
+        sku: generatedSku,
         name,
         description,
-        categoryId: categoryId || null,
-        price: parseFloat(price) || 0.00,
-        costPrice: parseFloat(costPrice) || 0.00,
+        color,
+        categoryId,
+        price: parseFloat(price) || 0,
+        costPrice: parseFloat(costPrice) || 0,
         quantityInStock: parseInt(quantityInStock) || 0,
         reorderLevel: parseInt(reorderLevel) || 10,
       },
+      include: { category: true },
     });
 
-    res.status(201).json({ message: "Product created successfully", product });
+    // 4. Record initial stock in StockMovementLog for audit trail
+    if (newProduct.quantityInStock > 0) {
+      await prisma.stockMovementLog.create({
+        data: {
+          productId: newProduct.id,
+          userId: req.user?.id || null,
+          quantityChanged: newProduct.quantityInStock,
+          reason: "Initial Stock",
+        },
+      });
+    }
+
+    res.status(201).json({ message: "Product created", product: newProduct });
   } catch (error) {
-    res.status(500).json({ message: "Failed to create product", error: error.message });
+    res.status(500).json({ message: "Product creation failed", error: error.message });
   }
 };
 
@@ -36,10 +78,17 @@ export const getAllProducts = async (req, res) => {
       where: {
         AND: [
           categoryId ? { categoryId } : {},
-          search ? { name: { contains: search, mode: "insensitive" } } : {},
+          search
+            ? {
+                OR: [
+                  { name: { contains: search, mode: "insensitive" } },
+                  { sku: { contains: search, mode: "insensitive" } },
+                ],
+              }
+            : {},
         ],
       },
-      include: { category: { select: { name: true }  } },
+      include: { category: { select: { name: true, code: true } } },
       orderBy: { createdAt: "desc" },
     });
     res.status(200).json(products);
@@ -48,21 +97,15 @@ export const getAllProducts = async (req, res) => {
   }
 };
 
-// Get low-stock items across the inventory system
+// Get low-stock items across the inventory system (MongoDB-compatible)
 export const getLowStockProducts = async (req, res) => {
   try {
-    // Find products where quantityInStock is equal to or less than the alert reorderLevel
-    const lowStockItems = await prisma.product.findMany({
-      where: {
-        quantityInStock: {
-          lte: prisma.product.fields.reorderLevel, 
-        },
-      },
+    const allProducts = await prisma.product.findMany({
+      include: { category: { select: { name: true, code: true } } },
     });
-
-    // Note: If your local Prisma version doesn't support field comparisons directly, fallback:
-    // const all = await prisma.product.findMany();
-    // const lowStockItems = all.filter(p => p.quantityInStock <= p.reorderLevel);
+    const lowStockItems = allProducts.filter(
+      (p) => p.quantityInStock <= p.reorderLevel
+    );
 
     res.status(200).json(lowStockItems);
   } catch (error) {
@@ -84,12 +127,15 @@ export const getProductById = async (req, res) => {
   }
 };
 
-// Update an existing product
+// Update an existing product (Protects auto-generated sku from manual overwrite)
 export const updateProduct = async (req, res) => {
   try {
+    const { sku, id, createdAt, updatedAt, ...safeUpdateData } = req.body;
+
     const product = await prisma.product.update({
       where: { id: req.params.id },
-      data: req.body,
+      data: safeUpdateData,
+      include: { category: true },
     });
     res.status(200).json({ message: "Product updated smoothly", product });
   } catch (error) {
@@ -97,7 +143,7 @@ export const updateProduct = async (req, res) => {
   }
 };
 
-// Delete a product (Note: category relation stays clean due to onDelete: SetNull)
+// Delete a product
 export const deleteProduct = async (req, res) => {
   try {
     await prisma.product.delete({ where: { id: req.params.id } });
@@ -107,11 +153,31 @@ export const deleteProduct = async (req, res) => {
   }
 };
 
-// Category Controllers
+// Category Controllers (Auto-generates unique Category Code from name)
 export const createCategory = async (req, res) => {
   const { name, description } = req.body;
   try {
-    const category = await prisma.category.create({ data: { name, description } });
+    if (!name || !name.trim()) {
+      return res.status(400).json({ message: "Category name is required" });
+    }
+
+    // Generate 4-letter uppercase code (e.g., "Electronics" -> "ELEC")
+    const baseCode = name
+      .replace(/[^a-zA-Z]/g, "")
+      .slice(0, 4)
+      .toUpperCase()
+      .padEnd(3, "X");
+
+    let code = baseCode;
+    let counter = 1;
+    while (await prisma.category.findUnique({ where: { code } })) {
+      code = `${baseCode}${counter}`;
+      counter++;
+    }
+
+    const category = await prisma.category.create({
+      data: { name: name.trim(), code, description },
+    });
     res.status(201).json({ message: "Category registered", category });
   } catch (error) {
     res.status(500).json({ message: "Category creation failed", error: error.message });
@@ -120,7 +186,10 @@ export const createCategory = async (req, res) => {
 
 export const getCategories = async (req, res) => {
   try {
-    const categories = await prisma.category.findMany({ include: { _count: { select: { products: true } } } });
+    const categories = await prisma.category.findMany({
+      include: { _count: { select: { products: true } } },
+      orderBy: { createdAt: "desc" },
+    });
     res.status(200).json(categories);
   } catch (error) {
     res.status(500).json({ message: "Error loading categories", error: error.message });
